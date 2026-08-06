@@ -103,3 +103,10 @@ export function inferVariant(status, device) {
   const network = String(status?.network ?? status?.networkType ?? '').toLowerCase()
   return network.includes('ethernet') || network.includes('poe') || network.includes('w5500') ? 'poe' : 'wifi'
 }
+
+export function getPageBasePath(pathname) {
+  if (!pathname || pathname === '/') return ''
+  if (pathname.endsWith('/')) return pathname.slice(0, -1)
+  const finalSegment = pathname.slice(pathname.lastIndexOf('/') + 1)
+  return finalSegment.includes('.') ? pathname.slice(0, pathname.lastIndexOf('/')) : pathname
+}

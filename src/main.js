@@ -1,5 +1,5 @@
 import './styles.css'
-import { DEVICES, OWNER, findReleaseAsset, getDevice, getVariant } from '../shared/catalog.mjs'
+import { DEVICES, OWNER, findReleaseAsset, getDevice, getPageBasePath, getVariant } from '../shared/catalog.mjs'
 
 const app = document.querySelector('#app')
 const releaseCache = new Map()
@@ -10,7 +10,7 @@ let batchTotal = 1
 let batchDone = 0
 let fleet = []
 
-const bridgeCandidates = [...new Set([location.origin, 'http://127.0.0.1:4173'])]
+const bridgeCandidates = [...new Set([`${location.origin}${getPageBasePath(location.pathname)}`, location.origin, 'http://127.0.0.1:4173'])]
 let activeBridge = bridgeCandidates[0]
 
 app.innerHTML = `

@@ -7,6 +7,10 @@ Use the [hosted site](https://themusicnerd.github.io/companion-satellite-flasher
 or follow the [self-hosting guide](docs/SELF_HOSTING.md) for static web hosting,
 Docker Compose, native Node.js, Caddy, and nginx deployments.
 
+The self-hosted configuration supports deployment at
+`https://cg1.swtv.com.au/companionflasher/`, including same-origin fleet API
+requests through that subpath.
+
 Supported hardware:
 
 - M5NanoC6

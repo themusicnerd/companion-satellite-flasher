@@ -1,4 +1,8 @@
-flasher.example.com {
+cg1.swtv.com.au {
   encode zstd gzip
-  reverse_proxy 127.0.0.1:4173
+
+  redir /companionflasher /companionflasher/
+  handle_path /companionflasher/* {
+    reverse_proxy 127.0.0.1:4173
+  }
 }

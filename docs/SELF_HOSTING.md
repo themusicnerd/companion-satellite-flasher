@@ -58,8 +58,10 @@ still works in environments where containerized mDNS is unavailable.
 
 Web Serial requires a secure browser context. Example configurations are
 provided for [Caddy](../deploy/Caddyfile.example) and
-[nginx](../deploy/nginx.conf.example). Replace `flasher.example.com` and the
-certificate paths with your values.
+[nginx](../deploy/nginx.conf.example). They are preconfigured for
+`https://cg1.swtv.com.au/companionflasher/`. Both examples strip the
+`/companionflasher` prefix before proxying to the bridge; the frontend detects
+the public base path and calls `/companionflasher/api` automatically.
 
 For Caddy:
 
@@ -70,6 +72,9 @@ sudo systemctl reload caddy
 
 For nginx, copy the example into `sites-enabled`, verify it with `nginx -t`, and
 reload nginx.
+
+If another deployment uses a different subpath, replace `/companionflasher` in
+the proxy configuration. Static assets use relative URLs and need no rebuild.
 
 ## Network requirements
 
