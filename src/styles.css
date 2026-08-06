@@ -93,7 +93,7 @@ esp-web-install-button { --esp-tools-button-color: transparent; }
 .bridge-callout.connected { display: none; }
 .bridge-callout p { margin: 5px 0 0; max-width: 760px; color: var(--muted); line-height: 1.65; }
 code { font: 500 12px DM Mono, monospace; color: var(--cyan); }
-.fleet-toolbar { padding: 18px; display: grid; grid-template-columns: auto 1fr minmax(220px, 0.6fr); gap: 12px; align-items: end; border-radius: 18px 18px 0 0; }
+.fleet-toolbar { padding: 18px; display: grid; grid-template-columns: auto minmax(250px, 1fr) minmax(180px, 0.55fr) minmax(180px, 0.55fr); gap: 12px; align-items: end; border-radius: 18px 18px 0 0; }
 #manual-form { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .password-field { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 11px; }
 .fleet-table { overflow: hidden; border-radius: 0 0 18px 18px; border-top: 0; }

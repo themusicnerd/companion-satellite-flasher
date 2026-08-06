@@ -10,9 +10,8 @@ let batchTotal = 1
 let batchDone = 0
 let fleet = []
 
-const bridgeDefault = location.hostname === '127.0.0.1' || location.hostname === 'localhost'
-  ? location.origin
-  : 'http://127.0.0.1:4173'
+const bridgeCandidates = [...new Set([location.origin, 'http://127.0.0.1:4173'])]
+let activeBridge = bridgeCandidates[0]
 
 app.innerHTML = `
   <header class="hero shell">
@@ -62,14 +61,15 @@ app.innerHTML = `
 
     <section class="fleet-section" id="ota">
       <div class="shell section">
-        <div class="section-heading"><div><p class="eyebrow">02 · Fleet OTA</p><h2>Discover, verify, update</h2></div><span class="support-pill offline" id="bridge-status">Local bridge offline</span></div>
+        <div class="section-heading"><div><p class="eyebrow">02 · Fleet OTA</p><h2>Discover, verify, update</h2></div><span class="support-pill offline" id="bridge-status">Management bridge offline</span></div>
         <div class="bridge-callout panel" id="bridge-callout">
-          <div><h3>LAN access needs the local bridge</h3><p>A browser page cannot browse mDNS or safely upload HTTP firmware across a private network. Run the included localhost bridge, then use this same dashboard at <code>http://127.0.0.1:4173</code>.</p></div>
+          <div><h3>LAN access needs the management bridge</h3><p>A browser page cannot browse mDNS or safely upload HTTP firmware across a private network. Run the included bridge locally, or self-host the complete service on a server inside the device network.</p></div>
           <button class="secondary button" id="copy-command">Copy start command</button>
         </div>
         <div class="fleet-toolbar panel">
           <button class="primary button" id="discover">Discover devices</button>
           <form id="manual-form"><input id="manual-ip" placeholder="Manual IP or hostname" autocomplete="off" /><button class="secondary button">Add</button></form>
+          <label class="password-field"><span>Bridge API token</span><input id="bridge-token" type="password" placeholder="Required when configured" /></label>
           <label class="password-field"><span>OTA password (optional)</span><input id="ota-password" type="password" placeholder="Device update password" /></label>
         </div>
         <div class="fleet-table panel">
@@ -178,10 +178,15 @@ function updateBatchProgress() {
   button.disabled = batchDone >= batchTotal || !manifestUrl
 }
 
-async function bridgeFetch(path, options = {}) {
-  const response = await fetch(`${bridgeDefault}${path}`, {
+async function bridgeFetch(path, options = {}, baseUrl = activeBridge) {
+  const bridgeToken = document.querySelector('#bridge-token')?.value ?? ''
+  const response = await fetch(`${baseUrl}${path}`, {
     ...options,
-    headers: { 'content-type': 'application/json', ...(options.headers ?? {}) },
+    headers: {
+      'content-type': 'application/json',
+      ...(bridgeToken ? { 'x-flasher-token': bridgeToken } : {}),
+      ...(options.headers ?? {}),
+    },
     signal: AbortSignal.timeout(options.timeout ?? 15000),
   })
   const payload = await response.json().catch(() => ({}))
@@ -190,16 +195,22 @@ async function bridgeFetch(path, options = {}) {
 }
 
 async function checkBridge() {
-  try {
-    await bridgeFetch('/api/health', { timeout: 1800 })
-    const status = document.querySelector('#bridge-status')
-    status.textContent = 'Local bridge connected'
-    status.classList.remove('offline')
-    document.querySelector('#bridge-callout').classList.add('connected')
-    return true
-  } catch {
-    return false
+  for (const candidate of bridgeCandidates) {
+    try {
+      const health = await bridgeFetch('/api/health', { timeout: 1800 }, candidate)
+      activeBridge = candidate
+      const status = document.querySelector('#bridge-status')
+      status.textContent = health.authRequired && !document.querySelector('#bridge-token').value
+        ? 'Bridge token required'
+        : 'Management bridge connected'
+      status.classList.remove('offline')
+      document.querySelector('#bridge-callout').classList.add('connected')
+      return true
+    } catch {
+      // Try the localhost fallback when the hosted page has no same-origin API.
+    }
   }
+  return false
 }
 
 async function loadFleet() {
@@ -309,6 +320,11 @@ document.querySelector('#manual-form').addEventListener('submit', async (event) 
   try { await addManual(input.value.trim()); input.value = ''; toast('Device added.') } catch (error) { toast(error.message, 'error') }
 })
 document.querySelector('#update-selected').addEventListener('click', updateSelected)
+document.querySelector('#bridge-token').value = sessionStorage.getItem('flasherBridgeToken') ?? ''
+document.querySelector('#bridge-token').addEventListener('input', (event) => {
+  sessionStorage.setItem('flasherBridgeToken', event.target.value)
+  checkBridge()
+})
 document.querySelector('#copy-command').addEventListener('click', async () => {
   await navigator.clipboard.writeText('git clone https://github.com/themusicnerd/companion-satellite-flasher.git && cd companion-satellite-flasher && npm install && npm start')
   toast('Local bridge command copied.')

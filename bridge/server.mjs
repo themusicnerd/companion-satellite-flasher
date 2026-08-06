@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { timingSafeEqual } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,7 +9,13 @@ import { probeDevice, updateDevice, validateAddress } from './core.mjs'
 const root = fileURLToPath(new URL('../dist', import.meta.url))
 const host = process.env.FLASHER_HOST || '127.0.0.1'
 const port = Number(process.env.FLASHER_PORT || 4173)
+const apiToken = process.env.FLASHER_API_TOKEN || ''
+const configuredOrigins = new Set((process.env.FLASHER_ALLOWED_ORIGINS || '').split(',').map((value) => value.trim()).filter(Boolean))
 const discovered = new Map()
+
+if (!['127.0.0.1', 'localhost', '::1'].includes(host) && !apiToken) {
+  throw new Error('FLASHER_API_TOKEN is required when FLASHER_HOST is not loopback')
+}
 const bonjour = new Bonjour()
 const browser = bonjour.find({ type: 'companion-satellite', protocol: 'tcp' })
 
@@ -30,11 +37,11 @@ const mime = {
 
 function setCors(req, res) {
   const origin = req.headers.origin
-  if (origin && (/^https:\/\/themusicnerd\.github\.io$/.test(origin) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin))) {
+  if (origin && (configuredOrigins.has(origin) || /^https:\/\/themusicnerd\.github\.io$/.test(origin) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin))) {
     res.setHeader('Access-Control-Allow-Origin', origin)
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Flasher-Token')
   res.setHeader('Access-Control-Allow-Private-Network', 'true')
   res.setHeader('Vary', 'Origin')
 }
@@ -55,9 +62,17 @@ async function readJson(req) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
 }
 
+function tokenMatches(provided) {
+  if (!apiToken) return true
+  const expectedBuffer = Buffer.from(apiToken)
+  const providedBuffer = Buffer.from(String(provided ?? ''))
+  return expectedBuffer.length === providedBuffer.length && timingSafeEqual(expectedBuffer, providedBuffer)
+}
+
 async function handleApi(req, res, url) {
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return }
-  if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, { ok: true, discovery: 'mDNS', bind: `${host}:${port}` })
+  if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, { ok: true, discovery: 'mDNS', bind: `${host}:${port}`, authRequired: Boolean(apiToken) })
+  if (!tokenMatches(req.headers['x-flasher-token'])) return json(res, 401, { error: 'A valid bridge API token is required' })
   if (req.method === 'GET' && url.pathname === '/api/devices') {
     const results = await Promise.allSettled([...discovered.values()].map((item) => probeDevice(item.address)))
     const devices = results.filter((result) => result.status === 'fulfilled').map((result) => result.value)
@@ -102,7 +117,7 @@ const server = createServer(async (req, res) => {
 
 server.listen(port, host, () => {
   console.log(`Companion Satellite Flasher: http://${host}:${port}`)
-  console.log('mDNS discovery is active; this bridge only listens on the local computer.')
+  console.log(`mDNS discovery is active; API token protection is ${apiToken ? 'enabled' : 'disabled (loopback only)'}.`)
 })
 
 function shutdown() {

@@ -3,6 +3,10 @@
 A guided browser installer and local fleet updater for Adrian Davis's M5 and
 LEDMatrix Bitfocus Companion satellite firmware.
 
+Use the [hosted site](https://themusicnerd.github.io/companion-satellite-flasher/),
+or follow the [self-hosting guide](docs/SELF_HOSTING.md) for static web hosting,
+Docker Compose, native Node.js, Caddy, and nginx deployments.
+
 Supported hardware:
 
 - M5NanoC6
@@ -48,7 +52,21 @@ Open `http://127.0.0.1:4173`. The bridge:
    time, and reports each result.
 
 The bridge listens only on `127.0.0.1` by default. Set `FLASHER_HOST` and
-`FLASHER_PORT` only when you understand the network exposure implications.
+`FLASHER_PORT` only when you understand the network exposure implications. A
+non-loopback listener requires `FLASHER_API_TOKEN`.
+
+## Self-hosting
+
+- **Static files:** run `npm run build` and publish `dist/`. USB flashing works;
+  LAN discovery and OTA require a bridge elsewhere.
+- **Full service:** run the Node bridge on the device LAN and reverse-proxy it
+  with HTTPS. The frontend automatically prefers a same-origin `/api` before
+  trying the localhost bridge.
+- **Docker:** `compose.yml` uses host networking on Linux so mDNS discovery can
+  work from the container.
+
+See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for complete commands and
+security guidance.
 
 ## Development
 
