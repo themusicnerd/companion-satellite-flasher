@@ -50,6 +50,17 @@ app.innerHTML = `
               <label class="field"><span>Devices in this batch</span><input id="batch-total" type="number" min="1" max="50" value="1" /></label>
               <div class="batch-count"><span>Completed</span><strong id="batch-progress">0 / 1</strong></div>
             </div>
+            <details class="provision-box">
+              <summary>Optional configuration preset</summary>
+              <p class="fine-print">Blank fields are not changed. For an open Wi-Fi network, enter its SSID and leave the password blank.</p>
+              <label class="field"><span>Wi-Fi SSID</span><input id="preset-ssid" autocomplete="off" /></label>
+              <label class="field"><span>Wi-Fi password</span><input id="preset-password" type="password" autocomplete="new-password" /></label>
+              <label class="field"><span>Companion IP / hostname</span><input id="preset-host" autocomplete="off" /></label>
+              <label class="field"><span>Companion Satellite port</span><input id="preset-port" type="number" min="1" max="65535" placeholder="16622" /></label>
+              <label class="field"><span>Device name</span><input id="preset-name" maxlength="48" autocomplete="off" /></label>
+              <button class="secondary button wide" id="apply-preset" type="button">Connect & apply preset</button>
+              <p class="fine-print">Run this after installation. Select the same USB device when the browser asks for a serial port.</p>
+            </details>
             <div id="install-button-wrap" class="install-button-wrap"><span class="loading-dot"></span> Preparing latest firmware…</div>
             <button class="secondary button wide" id="mark-complete" disabled>Mark this device complete</button>
             <p class="fine-print">Each USB device requires a user-approved serial connection. Browsers intentionally do not permit unattended multi-device flashing.</p>
@@ -166,6 +177,60 @@ async function prepareManifest() {
   } catch (error) {
     wrap.innerHTML = `<div class="inline-error">${escapeHtml(error.message)}</div>`
     document.querySelector('#release-version').textContent = 'Unavailable'
+  }
+}
+
+function provisioningPayload() {
+  const payload = {}
+  const ssid = document.querySelector('#preset-ssid').value.trim()
+  const host = document.querySelector('#preset-host').value.trim()
+  const port = document.querySelector('#preset-port').value.trim()
+  const name = document.querySelector('#preset-name').value.trim()
+  if (ssid) {
+    payload.ssid = ssid
+    payload.password = document.querySelector('#preset-password').value
+  }
+  if (host) payload.companionHost = host
+  if (port) payload.companionPort = Number(port)
+  if (name) payload.deviceName = name
+  return payload
+}
+
+async function applyPresetOverSerial() {
+  const payload = provisioningPayload()
+  if (!Object.keys(payload).length) throw new Error('Enter at least one optional setting first')
+  if (!('serial' in navigator) || !window.isSecureContext) throw new Error('Web Serial requires desktop Chrome or Edge over HTTPS')
+  const port = await navigator.serial.requestPort()
+  let reader
+  let writer
+  try {
+    await port.open({ baudRate: 115200 })
+    await port.setSignals({ dataTerminalReady: false, requestToSend: false }).catch(() => {})
+    writer = port.writable.getWriter()
+    reader = port.readable.getReader()
+    const command = new TextEncoder().encode(`PROVISION ${JSON.stringify(payload)}\n`)
+    let response = ''
+    const deadline = Date.now() + 15000
+    let nextWrite = 0
+    while (Date.now() < deadline) {
+      if (Date.now() >= nextWrite) {
+        await writer.write(command)
+        nextWrite = Date.now() + 1200
+      }
+      const read = await Promise.race([
+        reader.read(),
+        new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), 250)),
+      ])
+      if (read.value) response += new TextDecoder().decode(read.value)
+      if (response.includes('PROVISION-OK')) return
+      const errorLine = response.match(/PROVISION-ERROR[^\r\n]*/)
+      if (errorLine) throw new Error(errorLine[0])
+    }
+    throw new Error('The device did not acknowledge the preset. Let it finish booting and try again.')
+  } finally {
+    if (reader) { await reader.cancel().catch(() => {}); reader.releaseLock() }
+    if (writer) writer.releaseLock()
+    await port.close().catch(() => {})
   }
 }
 
@@ -313,6 +378,13 @@ document.querySelector('#variant-select').addEventListener('change', (event) => 
 })
 document.querySelector('#batch-total').addEventListener('input', () => { batchDone = 0; updateBatchProgress() })
 document.querySelector('#mark-complete').addEventListener('click', () => { batchDone++; updateBatchProgress(); toast(batchDone >= batchTotal ? 'Batch complete.' : 'Connect the next device when ready.') })
+document.querySelector('#apply-preset').addEventListener('click', async (event) => {
+  event.currentTarget.disabled = true
+  event.currentTarget.textContent = 'Waiting for device…'
+  try { await applyPresetOverSerial(); toast('Optional settings saved to the device.') }
+  catch (error) { toast(error.message, 'error') }
+  finally { event.currentTarget.disabled = false; event.currentTarget.textContent = 'Connect & apply preset' }
+})
 document.querySelector('#discover').addEventListener('click', loadFleet)
 document.querySelector('#manual-form').addEventListener('submit', async (event) => {
   event.preventDefault()

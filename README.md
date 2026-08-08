@@ -31,6 +31,19 @@ must be selected by the user in the browser's serial-port dialog; Web Serial doe
 not permit unattended multi-device access. The batch counter provides a guided
 repeat workflow without pretending that browser permission can be automated.
 
+### Optional batch preset
+
+After each install, the page can apply an optional preset over Web Serial:
+Wi-Fi SSID/password, Companion IP/port, and a friendly device name. Blank
+fields are omitted and do not overwrite stored values. Entering an SSID with a
+blank password intentionally selects an open Wi-Fi network.
+
+Click **Connect & apply preset** and select the same USB device again. Supported
+firmware acknowledges the write with `PROVISION-OK`. A factory erase removes
+the old settings before firmware starts, so erased values cannot be retained;
+supply a preset or use the device Wi-Fi portal. OTA and non-erasing installs
+keep settings unless a supplied field replaces them.
+
 ## LAN discovery and batch OTA
 
 LAN management is provided by a localhost-only Node bridge. This is necessary
