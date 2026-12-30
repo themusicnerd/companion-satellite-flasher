@@ -1,5 +1,6 @@
 import './styles.css'
 import { DEVICES, OWNER, findReleaseAsset, getDevice, getPageBasePath, getVariant } from '../shared/catalog.mjs'
+import { createTimedRead } from '../shared/serial.mjs'
 
 const app = document.querySelector('#app')
 const releaseCache = new Map()
@@ -208,6 +209,7 @@ async function applyPresetOverSerial() {
     await port.setSignals({ dataTerminalReady: false, requestToSend: false }).catch(() => {})
     writer = port.writable.getWriter()
     reader = port.readable.getReader()
+    const timedRead = createTimedRead(reader, 250)
     const command = new TextEncoder().encode(`PROVISION ${JSON.stringify(payload)}\n`)
     let response = ''
     const deadline = Date.now() + 15000
@@ -217,10 +219,7 @@ async function applyPresetOverSerial() {
         await writer.write(command)
         nextWrite = Date.now() + 1200
       }
-      const read = await Promise.race([
-        reader.read(),
-        new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), 250)),
-      ])
+      const read = await timedRead()
       if (read.value) response += new TextDecoder().decode(read.value)
       if (response.includes('PROVISION-OK')) return
       const errorLine = response.match(/PROVISION-ERROR[^\r\n]*/)
@@ -379,11 +378,12 @@ document.querySelector('#variant-select').addEventListener('change', (event) => 
 document.querySelector('#batch-total').addEventListener('input', () => { batchDone = 0; updateBatchProgress() })
 document.querySelector('#mark-complete').addEventListener('click', () => { batchDone++; updateBatchProgress(); toast(batchDone >= batchTotal ? 'Batch complete.' : 'Connect the next device when ready.') })
 document.querySelector('#apply-preset').addEventListener('click', async (event) => {
-  event.currentTarget.disabled = true
-  event.currentTarget.textContent = 'Waiting for device…'
+  const button = event.currentTarget
+  button.disabled = true
+  button.textContent = 'Waiting for device…'
   try { await applyPresetOverSerial(); toast('Optional settings saved to the device.') }
   catch (error) { toast(error.message, 'error') }
-  finally { event.currentTarget.disabled = false; event.currentTarget.textContent = 'Connect & apply preset' }
+  finally { button.disabled = false; button.textContent = 'Connect & apply preset' }
 })
 document.querySelector('#discover').addEventListener('click', loadFleet)
 document.querySelector('#manual-form').addEventListener('submit', async (event) => {
