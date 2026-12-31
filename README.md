@@ -3,6 +3,14 @@
 A guided browser installer and local fleet updater for Adrian Davis's M5 and
 LEDMatrix Bitfocus Companion satellite firmware.
 
+Use the [hosted site](https://themusicnerd.github.io/companion-satellite-flasher/),
+or follow the [self-hosting guide](docs/SELF_HOSTING.md) for static web hosting,
+Docker Compose, native Node.js, Caddy, and nginx deployments.
+
+The self-hosted configuration supports deployment at
+`https://cg1.swtv.com.au/companionflasher/`, including same-origin fleet API
+requests through that subpath.
+
 Supported hardware:
 
 - M5NanoC6
@@ -22,6 +30,19 @@ Use desktop Chrome or Edge on an HTTPS or localhost page. Each physical device
 must be selected by the user in the browser's serial-port dialog; Web Serial does
 not permit unattended multi-device access. The batch counter provides a guided
 repeat workflow without pretending that browser permission can be automated.
+
+### Optional batch preset
+
+After each install, the page can apply an optional preset over Web Serial:
+Wi-Fi SSID/password, Companion IP/port, and a friendly device name. Blank
+fields are omitted and do not overwrite stored values. Entering an SSID with a
+blank password intentionally selects an open Wi-Fi network.
+
+Click **Connect & apply preset** and select the same USB device again. Supported
+firmware acknowledges the write with `PROVISION-OK`. A factory erase removes
+the old settings before firmware starts, so erased values cannot be retained;
+supply a preset or use the device Wi-Fi portal. OTA and non-erasing installs
+keep settings unless a supplied field replaces them.
 
 ## LAN discovery and batch OTA
 
@@ -48,7 +69,21 @@ Open `http://127.0.0.1:4173`. The bridge:
    time, and reports each result.
 
 The bridge listens only on `127.0.0.1` by default. Set `FLASHER_HOST` and
-`FLASHER_PORT` only when you understand the network exposure implications.
+`FLASHER_PORT` only when you understand the network exposure implications. A
+non-loopback listener requires `FLASHER_API_TOKEN`.
+
+## Self-hosting
+
+- **Static files:** run `npm run build` and publish `dist/`. USB flashing works;
+  LAN discovery and OTA require a bridge elsewhere.
+- **Full service:** run the Node bridge on the device LAN and reverse-proxy it
+  with HTTPS. The frontend automatically prefers a same-origin `/api` before
+  trying the localhost bridge.
+- **Docker:** `compose.yml` uses host networking on Linux so mDNS discovery can
+  work from the container.
+
+See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for complete commands and
+security guidance.
 
 ## Development
 

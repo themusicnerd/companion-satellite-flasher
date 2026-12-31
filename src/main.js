@@ -1,5 +1,6 @@
 import './styles.css'
-import { DEVICES, OWNER, findReleaseAsset, getDevice, getVariant } from '../shared/catalog.mjs'
+import { DEVICES, OWNER, findReleaseAsset, getDevice, getPageBasePath, getVariant } from '../shared/catalog.mjs'
+import { createTimedRead } from '../shared/serial.mjs'
 
 const app = document.querySelector('#app')
 const releaseCache = new Map()
@@ -10,9 +11,8 @@ let batchTotal = 1
 let batchDone = 0
 let fleet = []
 
-const bridgeDefault = location.hostname === '127.0.0.1' || location.hostname === 'localhost'
-  ? location.origin
-  : 'http://127.0.0.1:4173'
+const bridgeCandidates = [...new Set([`${location.origin}${getPageBasePath(location.pathname)}`, location.origin, 'http://127.0.0.1:4173'])]
+let activeBridge = bridgeCandidates[0]
 
 app.innerHTML = `
   <header class="hero shell">
@@ -51,6 +51,17 @@ app.innerHTML = `
               <label class="field"><span>Devices in this batch</span><input id="batch-total" type="number" min="1" max="50" value="1" /></label>
               <div class="batch-count"><span>Completed</span><strong id="batch-progress">0 / 1</strong></div>
             </div>
+            <details class="provision-box">
+              <summary>Optional configuration preset</summary>
+              <p class="fine-print">Blank fields are not changed. For an open Wi-Fi network, enter its SSID and leave the password blank.</p>
+              <label class="field"><span>Wi-Fi SSID</span><input id="preset-ssid" autocomplete="off" /></label>
+              <label class="field"><span>Wi-Fi password</span><input id="preset-password" type="password" autocomplete="new-password" /></label>
+              <label class="field"><span>Companion IP / hostname</span><input id="preset-host" autocomplete="off" /></label>
+              <label class="field"><span>Companion Satellite port</span><input id="preset-port" type="number" min="1" max="65535" placeholder="16622" /></label>
+              <label class="field"><span>Device name</span><input id="preset-name" maxlength="48" autocomplete="off" /></label>
+              <button class="secondary button wide" id="apply-preset" type="button">Connect & apply preset</button>
+              <p class="fine-print">Run this after installation. Select the same USB device when the browser asks for a serial port.</p>
+            </details>
             <div id="install-button-wrap" class="install-button-wrap"><span class="loading-dot"></span> Preparing latest firmware…</div>
             <button class="secondary button wide" id="mark-complete" disabled>Mark this device complete</button>
             <p class="fine-print">Each USB device requires a user-approved serial connection. Browsers intentionally do not permit unattended multi-device flashing.</p>
@@ -62,14 +73,15 @@ app.innerHTML = `
 
     <section class="fleet-section" id="ota">
       <div class="shell section">
-        <div class="section-heading"><div><p class="eyebrow">02 · Fleet OTA</p><h2>Discover, verify, update</h2></div><span class="support-pill offline" id="bridge-status">Local bridge offline</span></div>
+        <div class="section-heading"><div><p class="eyebrow">02 · Fleet OTA</p><h2>Discover, verify, update</h2></div><span class="support-pill offline" id="bridge-status">Management bridge offline</span></div>
         <div class="bridge-callout panel" id="bridge-callout">
-          <div><h3>LAN access needs the local bridge</h3><p>A browser page cannot browse mDNS or safely upload HTTP firmware across a private network. Run the included localhost bridge, then use this same dashboard at <code>http://127.0.0.1:4173</code>.</p></div>
+          <div><h3>LAN access needs the management bridge</h3><p>A browser page cannot browse mDNS or safely upload HTTP firmware across a private network. Run the included bridge locally, or self-host the complete service on a server inside the device network.</p></div>
           <button class="secondary button" id="copy-command">Copy start command</button>
         </div>
         <div class="fleet-toolbar panel">
           <button class="primary button" id="discover">Discover devices</button>
           <form id="manual-form"><input id="manual-ip" placeholder="Manual IP or hostname" autocomplete="off" /><button class="secondary button">Add</button></form>
+          <label class="password-field"><span>Bridge API token</span><input id="bridge-token" type="password" placeholder="Required when configured" /></label>
           <label class="password-field"><span>OTA password (optional)</span><input id="ota-password" type="password" placeholder="Device update password" /></label>
         </div>
         <div class="fleet-table panel">
@@ -169,6 +181,58 @@ async function prepareManifest() {
   }
 }
 
+function provisioningPayload() {
+  const payload = {}
+  const ssid = document.querySelector('#preset-ssid').value.trim()
+  const host = document.querySelector('#preset-host').value.trim()
+  const port = document.querySelector('#preset-port').value.trim()
+  const name = document.querySelector('#preset-name').value.trim()
+  if (ssid) {
+    payload.ssid = ssid
+    payload.password = document.querySelector('#preset-password').value
+  }
+  if (host) payload.companionHost = host
+  if (port) payload.companionPort = Number(port)
+  if (name) payload.deviceName = name
+  return payload
+}
+
+async function applyPresetOverSerial() {
+  const payload = provisioningPayload()
+  if (!Object.keys(payload).length) throw new Error('Enter at least one optional setting first')
+  if (!('serial' in navigator) || !window.isSecureContext) throw new Error('Web Serial requires desktop Chrome or Edge over HTTPS')
+  const port = await navigator.serial.requestPort()
+  let reader
+  let writer
+  try {
+    await port.open({ baudRate: 115200 })
+    await port.setSignals({ dataTerminalReady: false, requestToSend: false }).catch(() => {})
+    writer = port.writable.getWriter()
+    reader = port.readable.getReader()
+    const timedRead = createTimedRead(reader, 250)
+    const command = new TextEncoder().encode(`PROVISION ${JSON.stringify(payload)}\n`)
+    let response = ''
+    const deadline = Date.now() + 15000
+    let nextWrite = 0
+    while (Date.now() < deadline) {
+      if (Date.now() >= nextWrite) {
+        await writer.write(command)
+        nextWrite = Date.now() + 1200
+      }
+      const read = await timedRead()
+      if (read.value) response += new TextDecoder().decode(read.value)
+      if (response.includes('PROVISION-OK')) return
+      const errorLine = response.match(/PROVISION-ERROR[^\r\n]*/)
+      if (errorLine) throw new Error(errorLine[0])
+    }
+    throw new Error('The device did not acknowledge the preset. Let it finish booting and try again.')
+  } finally {
+    if (reader) { await reader.cancel().catch(() => {}); reader.releaseLock() }
+    if (writer) writer.releaseLock()
+    await port.close().catch(() => {})
+  }
+}
+
 function updateBatchProgress() {
   batchTotal = Math.max(1, Math.min(50, Number(document.querySelector('#batch-total').value) || 1))
   batchDone = Math.min(batchDone, batchTotal)
@@ -178,10 +242,15 @@ function updateBatchProgress() {
   button.disabled = batchDone >= batchTotal || !manifestUrl
 }
 
-async function bridgeFetch(path, options = {}) {
-  const response = await fetch(`${bridgeDefault}${path}`, {
+async function bridgeFetch(path, options = {}, baseUrl = activeBridge) {
+  const bridgeToken = document.querySelector('#bridge-token')?.value ?? ''
+  const response = await fetch(`${baseUrl}${path}`, {
     ...options,
-    headers: { 'content-type': 'application/json', ...(options.headers ?? {}) },
+    headers: {
+      'content-type': 'application/json',
+      ...(bridgeToken ? { 'x-flasher-token': bridgeToken } : {}),
+      ...(options.headers ?? {}),
+    },
     signal: AbortSignal.timeout(options.timeout ?? 15000),
   })
   const payload = await response.json().catch(() => ({}))
@@ -190,16 +259,22 @@ async function bridgeFetch(path, options = {}) {
 }
 
 async function checkBridge() {
-  try {
-    await bridgeFetch('/api/health', { timeout: 1800 })
-    const status = document.querySelector('#bridge-status')
-    status.textContent = 'Local bridge connected'
-    status.classList.remove('offline')
-    document.querySelector('#bridge-callout').classList.add('connected')
-    return true
-  } catch {
-    return false
+  for (const candidate of bridgeCandidates) {
+    try {
+      const health = await bridgeFetch('/api/health', { timeout: 1800 }, candidate)
+      activeBridge = candidate
+      const status = document.querySelector('#bridge-status')
+      status.textContent = health.authRequired && !document.querySelector('#bridge-token').value
+        ? 'Bridge token required'
+        : 'Management bridge connected'
+      status.classList.remove('offline')
+      document.querySelector('#bridge-callout').classList.add('connected')
+      return true
+    } catch {
+      // Try the localhost fallback when the hosted page has no same-origin API.
+    }
   }
+  return false
 }
 
 async function loadFleet() {
@@ -302,6 +377,14 @@ document.querySelector('#variant-select').addEventListener('change', (event) => 
 })
 document.querySelector('#batch-total').addEventListener('input', () => { batchDone = 0; updateBatchProgress() })
 document.querySelector('#mark-complete').addEventListener('click', () => { batchDone++; updateBatchProgress(); toast(batchDone >= batchTotal ? 'Batch complete.' : 'Connect the next device when ready.') })
+document.querySelector('#apply-preset').addEventListener('click', async (event) => {
+  const button = event.currentTarget
+  button.disabled = true
+  button.textContent = 'Waiting for device…'
+  try { await applyPresetOverSerial(); toast('Optional settings saved to the device.') }
+  catch (error) { toast(error.message, 'error') }
+  finally { button.disabled = false; button.textContent = 'Connect & apply preset' }
+})
 document.querySelector('#discover').addEventListener('click', loadFleet)
 document.querySelector('#manual-form').addEventListener('submit', async (event) => {
   event.preventDefault()
@@ -309,6 +392,11 @@ document.querySelector('#manual-form').addEventListener('submit', async (event) 
   try { await addManual(input.value.trim()); input.value = ''; toast('Device added.') } catch (error) { toast(error.message, 'error') }
 })
 document.querySelector('#update-selected').addEventListener('click', updateSelected)
+document.querySelector('#bridge-token').value = sessionStorage.getItem('flasherBridgeToken') ?? ''
+document.querySelector('#bridge-token').addEventListener('input', (event) => {
+  sessionStorage.setItem('flasherBridgeToken', event.target.value)
+  checkBridge()
+})
 document.querySelector('#copy-command').addEventListener('click', async () => {
   await navigator.clipboard.writeText('git clone https://github.com/themusicnerd/companion-satellite-flasher.git && cd companion-satellite-flasher && npm install && npm start')
   toast('Local bridge command copied.')

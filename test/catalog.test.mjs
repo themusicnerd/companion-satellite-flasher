@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DEVICES, classifyStatus, findReleaseAsset, getVariant, inferVariant } from '../shared/catalog.mjs'
+import { DEVICES, classifyStatus, findReleaseAsset, getPageBasePath, getVariant, inferVariant } from '../shared/catalog.mjs'
 import { compareVersions } from '../bridge/core.mjs'
 
 test('classifies every supported status family', () => {
@@ -37,4 +37,11 @@ test('prevents current-firmware downgrades', () => {
   assert.equal(compareVersions('0.1.7', 'v0.1.6'), 1)
   assert.equal(compareVersions('v1.3.11', '1.3.11'), 0)
   assert.equal(compareVersions('1.3.0', 'v1.3.1'), -1)
+})
+
+test('derives same-origin API bases for root and subpath hosting', () => {
+  assert.equal(getPageBasePath('/'), '')
+  assert.equal(getPageBasePath('/companionflasher/'), '/companionflasher')
+  assert.equal(getPageBasePath('/companionflasher'), '/companionflasher')
+  assert.equal(getPageBasePath('/companionflasher/index.html'), '/companionflasher')
 })

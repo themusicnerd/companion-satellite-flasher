@@ -1,0 +1,9 @@
+services:
+  flasher:
+    build: .
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      FLASHER_HOST: 0.0.0.0
+      FLASHER_PORT: 4173
+      FLASHER_API_TOKEN: ${FLASHER_API_TOKEN:?Set FLASHER_API_TOKEN in .env}
